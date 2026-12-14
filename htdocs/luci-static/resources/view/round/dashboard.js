@@ -811,8 +811,8 @@ return baseclass.extend({
 		const wanAddrs = addrsOf(wan);
 		const lanAddrs = addrsOf(lan);
 		const wanUp = wan ? wanIsUp(wan) : false;
-		this.setOverview('wan', wanUp ? _('Connected') : _('Down'), wanAddrs[0] || '—');
-		this.setOverview('lan', lanAddrs[0] || '—', lan && lan.getName ? lan.getName() : 'LAN');
+		this.setOverview('wan', wanUp ? _('Connected') : _('Down'), wanAddrs.join(', ') || '—');
+		this.setOverview('lan', lanAddrs.join(', ') || '—', lan && lan.getName ? lan.getName() : 'LAN');
 		this.setOverview('wifi', wifi.ssid, wifi.count === '—' ? '—' : _('Clients: %s').format(wifi.count));
 
 		let leaseCount = '—';

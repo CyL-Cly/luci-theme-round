@@ -175,8 +175,8 @@ test('WAN and LAN overview support IPv4, IPv6, dual stack and metrics', async (t
 			wan4: [networkInterface({ v4: ['192.0.2.2/24'], v6: ['2001:db8::2/64'] })],
 			wan6: [],
 			lan: networkInterface({ name: 'lan', v4: ['192.168.1.1/24'], v6: ['fd00::1/64'] }),
-			wanAddress: '192.0.2.2/24',
-			lanAddress: '192.168.1.1/24'
+			wanAddress: '192.0.2.2/24, 2001:db8::2/64',
+			lanAddress: '192.168.1.1/24, fd00::1/64'
 		},
 		{
 			name: 'online state outranks metric, then lowest metric wins',
