@@ -211,6 +211,9 @@ def main():
     )
 
     args = parser.parse_args()
+    if args.bump and (args.git or args.install_only):
+        parser.error("--bump requires a local-source build and cannot be combined with --git or --install-only")
+
     repo_dir = Path(__file__).resolve().parent
 
     for label, value in (

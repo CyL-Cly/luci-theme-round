@@ -116,15 +116,64 @@ function cpuFromStat(line) {
 }
 
 function addrsOf(net) {
+	const addrs = [];
+	const seen = new Set();
 	if (!net)
-		return [];
+		return addrs;
+
+	for (const method of ['getIPAddrs', 'getIP6Addrs']) {
+		try {
+			if (typeof net[method] !== 'function')
+				continue;
+			const list = net[method]();
+			if (!Array.isArray(list))
+				continue;
+			for (const addr of list) {
+				if (addr && !seen.has(addr)) {
+					seen.add(addr);
+					addrs.push(addr);
+				}
+			}
+		} catch (e) { /* ignore missing or malformed address data */ }
+	}
+	return addrs;
+}
+
+function wanIsUp(net) {
 	try {
-		if (typeof net.getIPAddrs === 'function') {
-			const addrs = net.getIPAddrs();
-			return Array.isArray(addrs) ? addrs.filter(Boolean) : [];
+		if (net && typeof net.isUp === 'function')
+			return !!net.isUp();
+	} catch (e) { /* fall back to address presence */ }
+	return addrsOf(net).length > 0;
+}
+
+function wanMetric(net) {
+	try {
+		if (net && typeof net.getMetric === 'function') {
+			const metric = Number(net.getMetric());
+			return Number.isFinite(metric) ? metric : 0;
 		}
-	} catch (e) { /* ignore */ }
-	return [];
+	} catch (e) { /* use the default metric */ }
+	return 0;
+}
+
+function pickWAN(nets) {
+	let best = null;
+	let bestUp = false;
+	let bestMetric = 0;
+
+	for (const net of nets || []) {
+		if (!net)
+			continue;
+		const up = wanIsUp(net);
+		const metric = wanMetric(net);
+		if (!best || (up && !bestUp) || (up === bestUp && metric < bestMetric)) {
+			best = net;
+			bestUp = up;
+			bestMetric = metric;
+		}
+	}
+	return best;
 }
 
 function settled(value, fallback) {
@@ -327,8 +376,10 @@ return baseclass.extend({
 	countable(devs) {
 		const members = new Set();
 		for (const name in devs) {
-			const list = (devs[name] && (devs[name]['bridge-members'] || devs[name].bridge_members)) || [];
-			list.forEach((m) => members.add(m));
+			const d = devs[name] || {};
+			const list = d['bridge-members'] || d.bridge_members || (d.bridge ? d.ports : null) || [];
+			if (Array.isArray(list))
+				list.forEach((m) => members.add(m));
 		}
 
 		const all = {};
@@ -379,8 +430,14 @@ return baseclass.extend({
 		wanted.forEach((name) => {
 			sel.appendChild(E('option', { value: name }, name === 'all' ? _('All') : name));
 		});
-		sel.value = wanted.indexOf(current) >= 0 ? current : 'all';
-		this.iface = sel.value;
+		const next = wanted.indexOf(current) >= 0 ? current : 'all';
+		sel.value = next;
+		if (next !== current) {
+			this.prevNet = null;
+			this.prevAt = 0;
+			this.history = [];
+		}
+		this.iface = next;
 	},
 
 	renderTraffic(t) {
@@ -397,7 +454,7 @@ return baseclass.extend({
 		if (!chart || !host || !parts)
 			return;
 
-		const w = Math.max(host.clientWidth || 0, 320);
+		const w = host.clientWidth || 320;
 		const h = Math.max(host.clientHeight || 0, 160);
 
 		const padL = 58, padR = 12, padT = 12, padB = 18;
@@ -636,8 +693,6 @@ return baseclass.extend({
 					break;
 				}
 			}
-			if (!hit && mounts[0])
-				hit = mounts[0];
 			if (hit && Number(hit.size) > 0) {
 				const total = Number(hit.size);
 				const free = Number(hit.free) || 0;
@@ -672,9 +727,9 @@ return baseclass.extend({
 	},
 
 	async readDevs() {
-		return this.unwrapDevs(await settled(callDevStatus(), {}))
-			|| this.unwrapDevs(await settled(callNetworkDevices(), {}))
-			|| {};
+		return this.unwrapDevs(await settled(callDevStatus(), null))
+			|| this.unwrapDevs(await settled(callNetworkDevices(), null))
+			|| null;
 	},
 
 	async readLan() {
@@ -713,11 +768,15 @@ return baseclass.extend({
 		const wanP = (network && typeof network.getWANNetworks === 'function')
 			? network.getWANNetworks()
 			: [];
-		const [info, cpu, devs, wans, lan, leases, wifi] = await Promise.all([
+		const wan6P = (network && typeof network.getWAN6Networks === 'function')
+			? network.getWAN6Networks()
+			: [];
+		const [info, cpu, devs, wans4, wans6, lan, leases, wifi] = await Promise.all([
 			settled(callSystemInfo(), {}),
 			this.readCpu(),
 			this.readDevs(),
 			settled(wanP, []),
+			settled(wan6P, []),
 			this.readLan(),
 			settled(callDhcpLeases(), null),
 			this.readWifi()
@@ -746,12 +805,12 @@ return baseclass.extend({
 		this.setGauge('load', _('Load'), loadHint, loadTxt, loadPct);
 		this.setGauge('cpu', 'CPU', '%d %s'.format(cpu.cores, _('cores')), '', cpu.pct);
 		this.setGauge('ram', 'RAM', '%s / %s'.format(fmtBytes(memUsed), fmtBytes(memTotal)), '', memPct);
-		this.setGauge('disk', '/', '%s / %s'.format(fmtBytes(diskUsed), fmtBytes(diskTotal)), '', diskPct);
+		this.setGauge('disk', '/', diskTotal ? '%s / %s'.format(fmtBytes(diskUsed), fmtBytes(diskTotal)) : '—', '', diskPct);
 
-		const wan = (wans || [])[0];
+		const wan = pickWAN((wans4 || []).concat(wans6 || []));
 		const wanAddrs = addrsOf(wan);
 		const lanAddrs = addrsOf(lan);
-		const wanUp = wan && typeof wan.isUp === 'function' ? wan.isUp() : !!wanAddrs.length;
+		const wanUp = wan ? wanIsUp(wan) : false;
 		this.setOverview('wan', wanUp ? _('Connected') : _('Down'), wanAddrs[0] || '—');
 		this.setOverview('lan', lanAddrs[0] || '—', lan && lan.getName ? lan.getName() : 'LAN');
 		this.setOverview('wifi', wifi.ssid, wifi.count === '—' ? '—' : _('Clients: %s').format(wifi.count));
@@ -764,7 +823,16 @@ return baseclass.extend({
 		}
 		this.setOverview('dhcp', leaseCount === '—' ? '—' : _('Leases: %s').format(leaseCount), 'DHCP');
 
-		const stats = this.pickStats(devs || {}, this.iface);
+		if (devs == null) {
+			this.prevNet = null;
+			this.prevAt = 0;
+			return;
+		}
+
+		// Apply an automatic interface fallback before calculating rates so the
+		// old interface baseline can never be mixed with the new aggregate.
+		this.syncIfaceSelect(this.countable(devs).listed);
+		const stats = this.pickStats(devs, this.iface);
 		let rxRate = 0, txRate = 0;
 		if (this.prevNet && this.prevAt) {
 			const dt = Math.max((now - this.prevAt) / 1000, 0.001);

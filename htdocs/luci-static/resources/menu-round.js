@@ -246,7 +246,7 @@ return baseclass.extend({
 		container.style.display = '';
 
 		if (activeNode)
-			container.appendChild(this.renderTabMenu(activeNode, url + '/' + activeNode.name, l));
+			this.renderTabMenu(activeNode, url + '/' + activeNode.name, l);
 
 		return ul;
 	},

@@ -27,10 +27,17 @@ fi
 H=/usr/share/ucode/luci-round/round-cache.uc
 
 add_prefix() {
-	grep -qF "$1=$2" /etc/config/uhttpd 2>/dev/null || {
-		uci -q add_list uhttpd.main.ucode_prefix="$1=$2"
-		changed_uhttpd=1
-	}
+	local entry="$1=$2"
+	local value
+	local existing
+
+	existing=$(uci -q get uhttpd.main.ucode_prefix 2>/dev/null)
+	for value in $existing; do
+		[ "$value" != "$entry" ] || return 0
+	done
+
+	uci -q add_list uhttpd.main.ucode_prefix="$entry"
+	changed_uhttpd=1
 }
 
 add_prefix /luci-static/round "$H"

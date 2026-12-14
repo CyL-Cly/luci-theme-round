@@ -19,6 +19,18 @@
 import { readfile, realpath, stat } from 'fs';
 
 const CACHE_CONTROL = 'public, max-age=31536000, immutable';
+const REVALIDATE_CACHE_CONTROL = 'public, no-cache';
+
+function cache_control_for(query) {
+	const params = split(query ?? '', '&');
+
+	for (let i = 0; i < length(params); i++) {
+		if (index(params[i], 'v=') == 0 && length(params[i]) > 2)
+			return CACHE_CONTROL;
+	}
+
+	return REVALIDATE_CACHE_CONTROL;
+}
 
 const MIME_TYPES = {
 	'.css': 'text/css',
@@ -106,6 +118,7 @@ global.handle_request = function(env) {
 
 	const etag = `"${st.mtime}-${st.size}"`;
 	const lastmod = http_date(st.mtime);
+	const cache_control = cache_control_for(env.QUERY_STRING ?? '');
 
 	// conditional request support: versioned URLs make this redundant for
 	// fresh caches, but plain URLs (old bookmarks, manually referenced
@@ -116,7 +129,7 @@ global.handle_request = function(env) {
 	if (inm == etag ||
 	    (inm == null && ifms != null && index(WEEKDAYS, substr(ifms, 0, 3)) != -1 &&
 	     http_date(st.mtime) == ifms)) {
-		uhttpd.send(`Status: 304 Not Modified\r\nETag: ${etag}\r\nLast-Modified: ${lastmod}\r\nCache-Control: ${CACHE_CONTROL}\r\n\r\n`);
+		uhttpd.send(`Status: 304 Not Modified\r\nETag: ${etag}\r\nLast-Modified: ${lastmod}\r\nCache-Control: ${cache_control}\r\n\r\n`);
 		return;
 	}
 
@@ -127,7 +140,7 @@ global.handle_request = function(env) {
 		return;
 	}
 
-	uhttpd.send(`Status: 200 OK\r\nContent-Type: ${ctype}\r\nContent-Length: ${length(data)}\r\nETag: ${etag}\r\nLast-Modified: ${lastmod}\r\nCache-Control: ${CACHE_CONTROL}\r\n\r\n`);
+	uhttpd.send(`Status: 200 OK\r\nContent-Type: ${ctype}\r\nContent-Length: ${length(data)}\r\nETag: ${etag}\r\nLast-Modified: ${lastmod}\r\nCache-Control: ${cache_control}\r\n\r\n`);
 
 	if (env.REQUEST_METHOD != 'HEAD')
 		uhttpd.send(data);

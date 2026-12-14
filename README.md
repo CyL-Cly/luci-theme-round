@@ -85,15 +85,14 @@ apk del luci-theme-round    # or: opkg remove luci-theme-round
 postrm removes the `luci.themes.Round` entry and the uhttpd ucode cache prefixes
 and restarts uhttpd. 卸载会自动清理主题注册与静态缓存 handler。
 
-## Local preview / 本地预览
+## Testing / 测试
 
-This repo keeps `preview/` untracked. Clone and open `preview/index.html` in a
-browser to see the mock, or serve the repo root:
+The regression tests use local mock data only; they do not contact a router,
+build server, or online service. 回归测试仅使用本地模拟数据。
 
 ```sh
-git clone https://github.com/CyL-Cly/luci-theme-round
-cd luci-theme-round
-python3 -m http.server   # then browse to http://localhost:8000/preview/index.html
+node --test tests/dashboard.test.js tests/menu-cache.test.js
+python3 -m unittest discover -s tests -p "test_*.py" -v
 ```
 
 ## Layout
